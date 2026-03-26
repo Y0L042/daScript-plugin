@@ -27,12 +27,20 @@ export class MessageReader {
   async readMessage(): Promise<JSONRPCMessage | null> {
     return new Promise((resolve, reject) => {
       const onData = (chunk: string) => {
-        this.buffer += chunk
-        const msg = this.tryParseMessage()
-        if (msg) {
+        try {
+          this.buffer += chunk
+          const msg = this.tryParseMessage()
+          if (msg) {
+            this.readable.removeListener('data', onData)
+            this.readable.removeListener('error', onError)
+            this.readable.removeListener('end', onEnd)
+            resolve(msg)
+          }
+        } catch (err) {
           this.readable.removeListener('data', onData)
           this.readable.removeListener('error', onError)
-          resolve(msg)
+          this.readable.removeListener('end', onEnd)
+          reject(err)
         }
       }
 

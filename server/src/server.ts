@@ -4,89 +4,95 @@
  * Minimal entry point that wires core transport modules.
  * This version handles only basic LSP protocol (initialize, shutdown, text document sync).
  * Language features will be added incrementally in later MVPs.
+ *
+ * Supports both stdio and TCP transport:
+ *   node server.js --stdio
+ *   node server.js --listen 5000
+ *   node server.js --stdio --listen 5000
  */
 
+import * as net from 'net'
 import { MessageReader } from './core/rpc'
 import { MessageWriter } from './core/rpc'
 import { LSPServer } from './core/lspServer'
 import { TextDocuments } from './core/textDocuments'
 
 /**
- * Create message reader/writer for stdin/stdout
+ * Parse command-line arguments
  */
-const reader = new MessageReader(process.stdin)
-const writer = new MessageWriter(process.stdout)
+const args = process.argv.slice(2)
+let useStdio = args.includes('--stdio')
+let listenPort: number | null = null
+
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--listen' && i + 1 < args.length) {
+    listenPort = parseInt(args[i + 1], 10)
+  }
+}
+
+// Default to stdio if no --listen specified
+if (!listenPort) {
+  useStdio = true
+}
 
 /**
- * Create LSP server with stdio transport
+ * Create and wire LSP server for a given transport (stdio or socket)
  */
-const server = new LSPServer({ reader, writer })
+function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
+  const server = new LSPServer({ reader, writer })
+  const docs = new TextDocuments()
+
+  /**
+   * Register text document lifecycle handlers
+   */
+  docs.setOnDidOpen(async (params) => {
+    console.log(`[Server] Document opened: ${params.textDocument.uri}`)
+  })
+
+  docs.setOnDidChange(async (params) => {
+    console.log(`[Server] Document changed: ${params.textDocument.uri}`)
+  })
+
+  docs.setOnDidClose(async (params) => {
+    console.log(`[Server] Document closed: ${params.textDocument.uri}`)
+  })
+
+  docs.setOnDidSave(async (params) => {
+    console.log(`[Server] Document saved: ${params.textDocument.uri}`)
+  })
+
+  /**
+   * Wire text document notifications to LSP server
+   */
+  server.onNotification('textDocument/didOpen', async (params) => {
+    await docs.handleDidOpen(params)
+  })
+
+  server.onNotification('textDocument/didChange', async (params) => {
+    await docs.handleDidChange(params)
+  })
+
+  server.onNotification('textDocument/didClose', async (params) => {
+    await docs.handleDidClose(params)
+  })
+
+  server.onNotification('textDocument/didSave', async (params) => {
+    await docs.handleDidSave(params)
+  })
+
+  return { server, docs }
+}
 
 /**
- * Create text documents manager
+ * Run stdio server
  */
-const docs = new TextDocuments()
+async function runStdioServer() {
+  const reader = new MessageReader(process.stdin)
+  const writer = new MessageWriter(process.stdout)
+  const { server } = createAndWireServer(reader, writer)
 
-/**
- * Register text document lifecycle handlers
- * (These are mostly no-ops for MVP-1; will be wired to compiler in MVP-2)
- */
-docs.setOnDidOpen(async (params) => {
-  console.log(`[Server] Document opened: ${params.textDocument.uri}`)
-})
-
-docs.setOnDidChange(async (params) => {
-  console.log(`[Server] Document changed: ${params.textDocument.uri}`)
-})
-
-docs.setOnDidClose(async (params) => {
-  console.log(`[Server] Document closed: ${params.textDocument.uri}`)
-})
-
-docs.setOnDidSave(async (params) => {
-  console.log(`[Server] Document saved: ${params.textDocument.uri}`)
-})
-
-/**
- * Wire text document notifications to LSP server
- */
-server.onNotification('textDocument/didOpen', async (params) => {
-  await docs.handleDidOpen(params)
-})
-
-server.onNotification('textDocument/didChange', async (params) => {
-  await docs.handleDidChange(params)
-})
-
-server.onNotification('textDocument/didClose', async (params) => {
-  await docs.handleDidClose(params)
-})
-
-server.onNotification('textDocument/didSave', async (params) => {
-  await docs.handleDidSave(params)
-})
-
-/**
- * Global error handlers to prevent crashes
- */
-process.on('uncaughtException', (error) => {
-  console.error('[FATAL] Uncaught exception:', error)
-  console.error(error.stack)
-  // Don't exit the process, just log the error
-})
-
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('[FATAL] Unhandled promise rejection:', reason)
-  console.error('Promise:', promise)
-  // Don't exit the process, just log the error
-})
-
-/**
- * Start the server
- */
-async function main() {
   try {
-    console.log('[Server] Starting daScript LSP Server (MVP-1)')
+    console.log('[Server] Starting daScript LSP Server (stdio)')
     console.log('[Server] Listening on stdin/stdout')
     await server.run()
     console.log('[Server] Shutdown complete')
@@ -96,4 +102,80 @@ async function main() {
   }
 }
 
-main()
+/**
+ * Run TCP server
+ */
+async function runTcpServer(port: number) {
+  const tcpServer = net.createServer((socket) => {
+    console.log(`[Server] Client connected from ${socket.remoteAddress}:${socket.remotePort}`)
+
+    const reader = new MessageReader(socket)
+    const writer = new MessageWriter(socket)
+    const { server } = createAndWireServer(reader, writer)
+
+    socket.on('error', (err) => {
+      console.error(`[Server] Socket error: ${err.message}`)
+    })
+
+    socket.on('end', () => {
+      console.log(`[Server] Client disconnected from ${socket.remoteAddress}:${socket.remotePort}`)
+    })
+
+    // Run the server for this connection
+    server.run().catch((err) => {
+      console.error('[Server] Error running server for connection:', err)
+    })
+  })
+
+  tcpServer.listen(port, 'localhost', () => {
+    console.log(`[Server] TCP server listening on localhost:${port}`)
+  })
+
+  tcpServer.on('error', (err) => {
+    console.error(`[Server] TCP server error: ${err.message}`)
+    process.exit(1)
+  })
+}
+
+/**
+ * Main entry point
+ */
+async function main() {
+  console.log('[Server] Starting daScript LSP Server (MVP-1)')
+
+  if (useStdio && listenPort) {
+    // Both stdio and TCP
+    console.log('[Server] Running in dual-mode (stdio + TCP)')
+    await runTcpServer(listenPort)
+    // Note: stdio runs on main thread, TCP runs on server
+    await runStdioServer()
+  } else if (listenPort) {
+    // TCP only
+    await runTcpServer(listenPort)
+    // Keep process alive
+    await new Promise(() => {})
+  } else {
+    // Stdio only (default)
+    await runStdioServer()
+  }
+}
+
+/**
+ * Global error handlers to prevent crashes
+ */
+process.on('uncaughtException', (error) => {
+  console.error('[Server] Uncaught exception:', error)
+  console.error(error.stack)
+})
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Server] Unhandled promise rejection:', reason)
+})
+
+/**
+ * Start the appropriate server mode
+ */
+main().catch((err) => {
+  console.error('[Server] Fatal error:', err)
+  process.exit(1)
+})

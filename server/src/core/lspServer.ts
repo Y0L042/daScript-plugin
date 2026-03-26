@@ -92,7 +92,15 @@ export class LSPServer {
   async run(): Promise<void> {
     try {
       while (!this.shutdownRequested) {
-        const message = await this.reader.readMessage()
+        let message
+        try {
+          message = await this.reader.readMessage()
+        } catch (err) {
+          console.error('[Server] Error reading message:', err instanceof Error ? err.message : String(err))
+          // Continue trying to read next message
+          continue
+        }
+
         if (!message) {
           // EOF
           break
@@ -101,11 +109,11 @@ export class LSPServer {
         try {
           await this.handleMessage(message)
         } catch (err) {
-          console.error('Error handling message:', err)
+          console.error('[Server] Error handling message:', err instanceof Error ? err.message : String(err))
         }
       }
     } catch (err) {
-      console.error('Fatal error in server loop:', err)
+      console.error('[Server] Fatal error in server loop:', err)
       process.exit(1)
     }
   }
