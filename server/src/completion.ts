@@ -1,5 +1,5 @@
 import { TextDocument } from 'vscode-languageserver-textdocument'
-import { CompletionItem, CompletionItemKind, Diagnostic, Location, Position, Range, WorkspaceFolder, integer } from 'vscode-languageserver/node'
+import { CompletionItem, CompletionItemKind, Diagnostic, Location, Position, Range, integer } from 'vscode-languageserver-types'
 import { URI } from 'vscode-uri'
 import { DasSettings } from './dasSettings'
 import fs = require('fs')
@@ -147,7 +147,7 @@ export interface DasToken extends CompletionAt {
 }
 
 export function findStruct(name: string, mod: string, cr: CompletionResult, cr2: CompletionResult): CompletionStruct {
-    const cond = s => s.name === name && s.mod === mod
+    const cond = (s: CompletionStruct) => s.name === name && s.mod === mod
     let res = cr.structs.find(cond)
     if (!res && cr2)
         res = cr2.structs.find(cond)
@@ -155,14 +155,14 @@ export function findStruct(name: string, mod: string, cr: CompletionResult, cr2:
 }
 
 export function findEnumTdk(tdk: string, cr: CompletionResult, cr2: CompletionResult): CompletionEnum {
-    const cond = e => e.tdk == tdk
+    const cond = (e: CompletionEnum) => e.tdk == tdk
     let res = cr.enums.find(cond)
     if (!res && cr2)
         res = cr2.enums.find(cond)
     return res
 }
 export function findEnum(name: string, mod: string, cr: CompletionResult, cr2: CompletionResult): CompletionEnum {
-    const cond = e => e.name === name && e.mod === mod
+    const cond = (e: CompletionEnum) => e.name === name && e.mod === mod
     let res = cr.enums.find(cond)
     if (!res && cr2)
         res = cr2.enums.find(cond)
@@ -170,7 +170,7 @@ export function findEnum(name: string, mod: string, cr: CompletionResult, cr2: C
 }
 
 export function findTypeDefNoMod(name: string, cr: CompletionResult, cr2: CompletionResult): CompletionTypeDef {
-    const cond = t => t.name === name
+    const cond = (t: CompletionTypeDef) => t.name === name
     let res = cr.typeDefs.find(cond)
     if (!res && cr2)
         res = cr2.typeDefs.find(cond)
@@ -178,7 +178,7 @@ export function findTypeDefNoMod(name: string, cr: CompletionResult, cr2: Comple
 }
 
 export function findTypeDef(name: string, mod: string, cr: CompletionResult, cr2: CompletionResult): CompletionTypeDef {
-    const cond = t => t.name === name && t.mod === mod
+    const cond = (t: CompletionTypeDef) => t.name === name && t.mod === mod
     let res = cr.typeDefs.find(cond)
     if (!res && cr2)
         res = cr2.typeDefs.find(cond)
@@ -198,7 +198,7 @@ export function typedeclAssignOperator(t: CompletionTypeDecl): string {
 }
 
 export function findTypeDecl(tdk: string, cr: CompletionResult, cr2: CompletionResult): CompletionTypeDecl {
-    const cond = t => t.tdk === tdk
+    const cond = (t: CompletionTypeDecl) => t.tdk === tdk
     let res = cr.typeDecls.find(cond)
     if (!res && cr2)
         res = cr2.typeDecls.find(cond)
@@ -228,7 +228,7 @@ export function findTypeDecl(tdk: string, cr: CompletionResult, cr2: CompletionR
 }
 
 export function findFunction(name: string, mod: string, cr: CompletionResult, cr2: CompletionResult): CompletionFunction {
-    const cond = f => f.name === name && f.mod === mod
+    const cond = (f: CompletionFunction) => f.name === name && f.mod === mod
     let res = cr.functions.find(cond)
     if (res)
         return res
@@ -817,8 +817,8 @@ function typeDeclCompletion_(td: CompletionTypeDecl, cr: CompletionResult, cr2: 
     }
     const searchOperatorName = brackets == Brackets.Square ? '[]' : brackets == Brackets.QuestionSquare ? '?[]' : ''
     if (searchOperatorName.length > 0) {
-        const fnCb = fn => {
-            if (fn.args.length > 0 && fn.name == searchOperatorName && fn.args[0].tdk === td.tdk) {
+        const fnCb = (fn: CompletionFunction) => {
+            if (fn.args.length > 0 && fn.name == searchOperatorName && fn.args[0].tdk.includes(td.tdk)) {
                 const td2 = findTypeDecl(fn.tdk, cr, cr2)
                 if (td2) {
                     resultTd = typeDeclCompletion_(td2, cr, cr2, delimiter, Brackets.None, text, depth + 1, res)
@@ -975,7 +975,7 @@ export interface ValidationResult {
     // allMods: string[]
 }
 
-export function AtToUri(at: CompletionAt, filePath: string, settings: DasSettings, ws: WorkspaceFolder[], dasRoot: string, cache: Map<string, string> = null) {
+export function AtToUri(at: CompletionAt, filePath: string, settings: DasSettings, ws: string[], dasRoot: string, cache: Map<string, string> = null) {
     if (at.file === undefined)
         at.file = ""
     if (at?.file?.length == 0)
@@ -994,7 +994,7 @@ export function AtToUri(at: CompletionAt, filePath: string, settings: DasSetting
 
 let AtToUriErrors = 0
 
-function AtToUri_(at: CompletionAt, filePath: string, settings: DasSettings, ws: WorkspaceFolder[], dasRoot: string) {
+function AtToUri_(at: CompletionAt, filePath: string, settings: DasSettings, ws: string[], dasRoot: string) {
     // DON'T DO THIS
     // if (fs.existsSync(at.file)) {
     //     return URI.file(at.file).toString()
@@ -1008,7 +1008,7 @@ function AtToUri_(at: CompletionAt, filePath: string, settings: DasSettings, ws:
     }
 
     for (const w of ws) {
-        const full = path.join(URI.parse(w.uri).fsPath, at.file)
+        const full = path.join(URI.parse(w).fsPath, at.file)
         if (fs.existsSync(full)) {
             return URI.file(full).toString()
         }
@@ -1035,7 +1035,7 @@ function AtToUri_(at: CompletionAt, filePath: string, settings: DasSettings, ws:
             paths.push(`root ${full}`)
         }
         for (const w of ws) {
-            const full = path.join(URI.parse(w.uri).fsPath, at.file)
+            const full = path.join(URI.parse(w).fsPath, at.file)
             paths.push(`ws ${full}`)
         }
         paths.push(`${filePath} (${relativeDir})`)
