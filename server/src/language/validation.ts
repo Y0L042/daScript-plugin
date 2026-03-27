@@ -1126,5 +1126,21 @@ export function storeValidationResult(
     }
   }
 
+  // Convert compiler errors/warnings to diagnostics
+  for (const error of res.errors) {
+    error._range = AtToRange(error)
+    error._uri = AtToUri(error, filePath, settings, workspaceFolders, res.dasRoot, fixedResults.filesCache)
+    if (!error._uri) continue
+    if (!diagnostics.has(error._uri)) diagnostics.set(error._uri, [])
+    const msg = error.what.trim() + (error.extra?.trim() ? '\n' + error.extra.trim() : '')
+    diagnostics.get(error._uri)!.push({
+      range: error._range,
+      message: msg,
+      code: error.cerr,
+      severity: error.level === 0 ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+      source: 'daScript',
+    })
+  }
+
   return fixedResults
 }
