@@ -113,15 +113,30 @@ function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
           docAtRun, settings, workspaceFolders, false, false, registerProcess
         )
 
-        // Discard stale result if the document changed while the compiler was running
+        // Stale-result guard: if the document changed while compiling and there are errors,
+        // discard — the error positions belong to the old version.
+        // If the result is clean (no errors), apply it anyway: a brief false "all clear"
+        // is far less harmful than a stale squiggle that never clears.
         const currentDoc = docs.get(uri)
-        if (!currentDoc || currentDoc.version !== versionAtStart) {
-          console.log(`[Server] Discarding stale validation for ${uri} (v${versionAtStart} → v${currentDoc?.version ?? 'closed'})`)
+        if (!currentDoc) return
+        if (currentDoc.version !== versionAtStart && result.errors.length > 0) {
+          console.log(`[Server] Discarding stale validation with errors for ${uri} (v${versionAtStart} → v${currentDoc.version})`)
           return
         }
 
+        const prev = validation.get(uri)
         const fixed = storeValidationResult(validation, settings, docAtRun, result, workspaceFolders, globalCompletionPlaceholder)
         validation.store(uri, fixed)
+
+        // Clear any URIs that the previous validation reported on but this one does not.
+        // This ensures stale diagnostics in included files (or old temp-file URIs) are removed.
+        if (prev) {
+          prev.diagnostics.forEach((_, diagUri) => {
+            if (!fixed.diagnostics.has(diagUri)) {
+              server.sendNotification('textDocument/publishDiagnostics', { uri: diagUri, diagnostics: [] })
+            }
+          })
+        }
 
         fixed.diagnostics.forEach((diags, diagUri) => {
           server.sendNotification('textDocument/publishDiagnostics', { uri: diagUri, diagnostics: diags })

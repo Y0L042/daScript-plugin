@@ -97,7 +97,16 @@ export class CompilerService {
         return { result: { errors: [] } as ValidationResult, autoFormatResult: result }
       }
 
-      return { result: JSON.parse(result) as ValidationResult }
+      const parsed = JSON.parse(result) as ValidationResult
+
+      // The compiler compiles the temp file, so some errors (especially inside function bodies)
+      // report error.file = tempFilePath rather than the original file path.
+      // Remap those back to filePath so AtToUri resolves them to the correct document URI.
+      for (const error of parsed.errors) {
+        if (error.file === tempFilePath) error.file = filePath
+      }
+
+      return { result: parsed }
     } finally {
       cleanup()
     }

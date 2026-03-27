@@ -1127,9 +1127,11 @@ export function storeValidationResult(
   }
 
   // Convert compiler errors/warnings to diagnostics
+  console.log(`[Validation] ${res.errors.length} error(s) from compiler for ${uri}`)
   for (const error of res.errors) {
     error._range = AtToRange(error)
     error._uri = AtToUri(error, filePath, settings, workspaceFolders, res.dasRoot, fixedResults.filesCache)
+    console.log(`[Validation]   error: file=${JSON.stringify(error.file)} uri=${error._uri} line=${error.line} what=${JSON.stringify(error.what)}`)
     if (!error._uri) continue
     if (!diagnostics.has(error._uri)) diagnostics.set(error._uri, [])
     const msg = error.what.trim() + (error.extra?.trim() ? '\n' + error.extra.trim() : '')
