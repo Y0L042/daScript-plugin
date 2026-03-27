@@ -2,22 +2,8 @@ import { MessageReader, MessageWriter, JSONRPCMessage } from './rpc'
 import {
   InitializeParams,
   InitializeResult,
-  InitializedParams,
   ServerCapabilities,
   TextDocumentSyncKind,
-  DidOpenTextDocumentParams,
-  DidChangeTextDocumentParams,
-  DidCloseTextDocumentParams,
-  DidSaveTextDocumentParams,
-  CompletionParams,
-  HoverParams,
-  DefinitionParams,
-  ReferenceParams,
-  DocumentSymbolParams,
-  FormattingOptions,
-  DocumentFormattingParams,
-  CodeActionParams,
-  InlayHintParams,
 } from 'vscode-languageserver-protocol'
 
 export type RequestHandler = (params: any) => Promise<any>
@@ -38,8 +24,6 @@ export class LSPServer {
   private writer: MessageWriter
   private requestHandlers = new Map<string, RequestHandler>()
   private notificationHandlers = new Map<string, NotificationHandler>()
-  private messageId = 0
-  private initialized = false
   private shutdownRequested = false
 
   constructor(options: LSPServerOptions) {
@@ -160,8 +144,14 @@ export class LSPServer {
     }
   }
 
+  getInitializationOptions(): any {
+    return this.initializationOptions
+  }
+
+  private initializationOptions: any = null
+
   private async handleInitialize(params: InitializeParams): Promise<InitializeResult> {
-    this.initialized = true
+    this.initializationOptions = params.initializationOptions ?? null
     return {
       capabilities: this.getServerCapabilities(),
       serverInfo: {

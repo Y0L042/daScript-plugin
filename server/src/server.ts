@@ -16,6 +16,10 @@ import { MessageReader } from './core/rpc'
 import { MessageWriter } from './core/rpc'
 import { LSPServer } from './core/lspServer'
 import { TextDocuments } from './core/textDocuments'
+import { CompilerService } from './language/compiler'
+import { ValidationCache, storeValidationResult } from './language/validation'
+import { DasSettings, defaultSettings } from './dasSettings'
+import { TextDocument } from 'vscode-languageserver-textdocument'
 
 /**
  * Parse command-line arguments
@@ -41,24 +45,73 @@ if (!listenPort) {
 function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
   const server = new LSPServer({ reader, writer })
   const docs = new TextDocuments()
+  const compiler = new CompilerService()
+  const validation = new ValidationCache()
 
-  /**
-   * Register text document lifecycle handlers
-   */
+  // Settings resolved after initialize
+  let settings: DasSettings = defaultSettings
+  let validationEnabled = true
+
+  // Once client sends initialize, update settings from initializationOptions
+  server.onNotification('initialized', async () => {
+    const opts = server.getInitializationOptions()
+    if (opts) {
+      settings = { ...defaultSettings, ...opts }
+      // validationConcurrency === 0 means disabled
+      // validationConcurrency <= 0 means "use default", not "disable"
+      console.log(`[Server] Settings applied: compiler=${settings.compiler}`)
+    }
+  })
+
+  // Placeholder document used as globalCompletionFile sentinel
+  const globalCompletionPlaceholder = TextDocument.create('das://global-completion', 'dascript', 0, '')
+
   docs.setOnDidOpen(async (params) => {
-    console.log(`[Server] Document opened: ${params.textDocument.uri}`)
+    await runValidationAndPublish(params.textDocument.uri)
   })
 
   docs.setOnDidChange(async (params) => {
-    console.log(`[Server] Document changed: ${params.textDocument.uri}`)
-  })
-
-  docs.setOnDidClose(async (params) => {
-    console.log(`[Server] Document closed: ${params.textDocument.uri}`)
+    await runValidationAndPublish(params.textDocument.uri)
   })
 
   docs.setOnDidSave(async (params) => {
-    console.log(`[Server] Document saved: ${params.textDocument.uri}`)
+    await runValidationAndPublish(params.textDocument.uri)
+  })
+
+  async function runValidationAndPublish(uri: string) {
+    const doc = docs.get(uri)
+    if (!doc || !validationEnabled) return
+
+    try {
+      const { result } = await compiler.runValidation(doc, settings, [], false, false)
+      const fixed = storeValidationResult(validation, settings, doc, result, [], globalCompletionPlaceholder)
+      validation.store(uri, fixed)
+
+      // Publish diagnostics for all files the compiler reported on
+      fixed.diagnostics.forEach((diags, diagUri) => {
+        server.sendNotification('textDocument/publishDiagnostics', {
+          uri: diagUri,
+          diagnostics: diags,
+        })
+      })
+
+      // Ensure current file gets cleared if no diagnostics were reported for it
+      if (!fixed.diagnostics.has(uri)) {
+        server.sendNotification('textDocument/publishDiagnostics', { uri, diagnostics: [] })
+      }
+
+      console.log(`[Server] Published diagnostics for ${uri}: ${fixed.diagnostics.get(uri)?.length ?? 0} issues`)
+    } catch (err) {
+      console.error(`[Server] Validation error: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  docs.setOnDidClose(async (params) => {
+    // Clear diagnostics when file is closed
+    server.sendNotification('textDocument/publishDiagnostics', {
+      uri: params.textDocument.uri,
+      diagnostics: [],
+    })
   })
 
   /**
