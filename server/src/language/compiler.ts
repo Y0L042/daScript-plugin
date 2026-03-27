@@ -65,11 +65,15 @@ export class CompilerService {
       }
 
       // Spawn compiler process
+      // cwd must contain validate_file.das (lives next to out/ in server/)
       const scriptPath = process.argv[1]
       const cwd = path.dirname(path.dirname(scriptPath))
+      const validateScript = path.join(cwd, 'validate_file.das')
 
       console.log(`> validating ${fileUri} version ${fileVersion}`)
       console.log(`> compiler: ${compiler}`)
+      console.log(`> cwd: ${cwd}`)
+      console.log(`> validate_file.das exists: ${fs.existsSync(validateScript)}`)
       console.log(`> args: ${args.join(' ')}`)
 
       const child = spawn(compiler, args, { cwd })
@@ -190,13 +194,24 @@ export class CompilerService {
 
         console.log(`[PROCESS] Validation process for ${fileUri} exited: exitCode=${exitCode}, pid=${child.pid}`)
 
+        let result = ''
         try {
-          const result = fs.readFileSync(resultFilePath, 'utf8')
-          resolve(result)
+          result = fs.readFileSync(resultFilePath, 'utf8')
         } catch (error) {
           console.error(`Failed to read result file ${resultFilePath}:`, error)
           reject(error)
+          return
         }
+
+        if (!result || result.trim().length === 0) {
+          // Compiler failed before writing results (e.g. validate_file.das not found, or crash)
+          // Return empty ValidationResult so callers get no diagnostics rather than a crash
+          console.warn(`[PROCESS] Result file is empty for ${fileUri} (exitCode=${exitCode}) — returning empty result`)
+          resolve(JSON.stringify({ errors: [], tokens: [], completion: { functions: [], structs: [], enums: [], typeDefs: [], typeDecls: [], globals: [] }, dasRoot: '', requirements: [], builtinMods: [] }))
+          return
+        }
+
+        resolve(result)
       })
     })
   }
