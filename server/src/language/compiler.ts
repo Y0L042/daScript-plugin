@@ -99,11 +99,19 @@ export class CompilerService {
 
       const parsed = JSON.parse(result) as ValidationResult
 
-      // The compiler compiles the temp file, so some errors (especially inside function bodies)
-      // report error.file = tempFilePath rather than the original file path.
-      // Remap those back to filePath so AtToUri resolves them to the correct document URI.
+      // Normalize error.file to the canonical filePath:
+      // - The compiler may report errors with tempFilePath (errors inside function bodies).
+      // - On Windows, drive letters may differ in case (c:\ vs C:\) from the URI the
+      //   client uses. Remap any error.file that resolves to the same file as filePath or
+      //   tempFilePath so AtToUri produces the correct document URI.
+      const lowerFilePath = filePath.toLowerCase()
+      const lowerTempPath = tempFilePath.toLowerCase()
       for (const error of parsed.errors) {
-        if (error.file === tempFilePath) error.file = filePath
+        if (!error.file) continue
+        const lowerErrorFile = error.file.toLowerCase()
+        if (lowerErrorFile === lowerTempPath || lowerErrorFile === lowerFilePath) {
+          error.file = filePath
+        }
       }
 
       return { result: parsed }

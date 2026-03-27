@@ -992,38 +992,56 @@ export function AtToUri(at: CompletionAt, filePath: string, settings: DasSetting
     return res
 }
 
+/**
+ * Convert a filesystem path to a file:// URI string.
+ * vscode-uri's URI.file() percent-encodes the colon in Windows drive letters
+ * (e.g. C: → C%3A), producing URIs that don't match those sent by VS2022.
+ * This helper constructs the URI manually for Windows absolute paths.
+ */
+function filePathToUri(fsPath: string): string {
+    if (process.platform === 'win32' && /^[a-zA-Z]:/.test(fsPath)) {
+        const slashed = fsPath.replace(/\\/g, '/')
+        // Uppercase drive letter to match VS2022's URI format (file:///C:/...)
+        const normalized = slashed.replace(/^[a-zA-Z]:/, m => m.toUpperCase())
+        return encodeURI(`file:///${normalized}`)
+    }
+    return URI.file(fsPath).toString()
+}
+
 let AtToUriErrors = 0
 
 function AtToUri_(at: CompletionAt, filePath: string, settings: DasSettings, ws: string[], dasRoot: string) {
-    // DON'T DO THIS
-    // if (fs.existsSync(at.file)) {
-    //     return URI.file(at.file).toString()
-    // }
+    // If at.file is already an absolute path, use it directly.
+    // path.join(someDir, absolutePath) does NOT resolve the absolute path on Windows —
+    // it concatenates, producing a path that doesn't exist. Short-circuit here instead.
+    if (path.isAbsolute(at.file)) {
+        return filePathToUri(at.file)
+    }
 
     for (const dir of settings.project.roots) {
         const full = path.join(dir, at.file)
         if (fs.existsSync(full)) {
-            return URI.file(full).toString()
+            return filePathToUri(full)
         }
     }
 
     for (const w of ws) {
         const full = path.join(URI.parse(w).fsPath, at.file)
         if (fs.existsSync(full)) {
-            return URI.file(full).toString()
+            return filePathToUri(full)
         }
     }
 
     const relativeDir = path.dirname(filePath)
     const full = path.join(relativeDir, at.file)
     if (fs.existsSync(full)) {
-        return URI.file(full).toString()
+        return filePathToUri(full)
     }
 
     for (const dir of ['daslib', 'src/builtin']) {
         const full = path.join(dasRoot, dir, at.file)
         if (fs.existsSync(full)) {
-            return URI.file(full).toString()
+            return filePathToUri(full)
         }
     }
 
@@ -1031,12 +1049,10 @@ function AtToUri_(at: CompletionAt, filePath: string, settings: DasSettings, ws:
         AtToUriErrors--
         const paths: Array<string> = []
         for (const dir of settings.project.roots) {
-            const full = path.join(dir, at.file)
-            paths.push(`root ${full}`)
+            paths.push(`root ${path.join(dir, at.file)}`)
         }
         for (const w of ws) {
-            const full = path.join(URI.parse(w).fsPath, at.file)
-            paths.push(`ws ${full}`)
+            paths.push(`ws ${path.join(URI.parse(w).fsPath, at.file)}`)
         }
         paths.push(`${filePath} (${relativeDir})`)
         paths.push(path.join(dasRoot, 'daslib', at.file))
@@ -1044,7 +1060,7 @@ function AtToUri_(at: CompletionAt, filePath: string, settings: DasSettings, ws:
         console.log("AtToUri_", at.file, paths)
     }
 
-    return URI.file(at.file).toString()
+    return filePathToUri(at.file)
 }
 
 export function AtToRange(at: CompletionAt) {
