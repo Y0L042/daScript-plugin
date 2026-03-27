@@ -18,6 +18,7 @@ import { LSPServer } from './core/lspServer'
 import { TextDocuments } from './core/textDocuments'
 import { CompilerService } from './language/compiler'
 import { ValidationCache, storeValidationResult } from './language/validation'
+import { ValidationQueue } from './validatingQueue'
 import { DasSettings, defaultSettings } from './dasSettings'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 
@@ -47,6 +48,7 @@ function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
   const docs = new TextDocuments()
   const compiler = new CompilerService()
   const validation = new ValidationCache()
+  const queue = new ValidationQueue(4)
 
   // Settings resolved after initialize
   let settings: DasSettings = defaultSettings
@@ -69,43 +71,71 @@ function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
   // Placeholder document used as globalCompletionFile sentinel
   const globalCompletionPlaceholder = TextDocument.create('das://global-completion', 'dascript', 0, '')
 
+  // Debounce timers — one per URI. Prevents flooding the compiler with every keystroke.
+  const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  function scheduleValidation(uri: string, delayMs = 300) {
+    const existing = debounceTimers.get(uri)
+    if (existing) clearTimeout(existing)
+    const timer = setTimeout(() => {
+      debounceTimers.delete(uri)
+      runValidationAndPublish(uri).catch(err => {
+        console.error(`[Server] Scheduled validation error for ${uri}: ${err instanceof Error ? err.message : String(err)}`)
+      })
+    }, delayMs)
+    debounceTimers.set(uri, timer)
+  }
+
   docs.setOnDidOpen(async (params) => {
-    await runValidationAndPublish(params.textDocument.uri)
+    scheduleValidation(params.textDocument.uri, 0)
   })
 
   docs.setOnDidChange(async (params) => {
-    await runValidationAndPublish(params.textDocument.uri)
+    scheduleValidation(params.textDocument.uri)
   })
 
   docs.setOnDidSave(async (params) => {
-    await runValidationAndPublish(params.textDocument.uri)
+    scheduleValidation(params.textDocument.uri, 0)
   })
 
   async function runValidationAndPublish(uri: string) {
     const doc = docs.get(uri)
     if (!doc || !validationEnabled) return
 
+    const versionAtStart = doc.version
+
     try {
-      const { result } = await compiler.runValidation(doc, settings, workspaceFolders, false, false)
-      const fixed = storeValidationResult(validation, settings, doc, result, workspaceFolders, globalCompletionPlaceholder)
-      validation.store(uri, fixed)
+      await queue.enqueue(uri, versionAtStart, async (registerProcess) => {
+        const docAtRun = docs.get(uri)
+        if (!docAtRun || docAtRun.version !== versionAtStart) return
 
-      // Publish diagnostics for all files the compiler reported on
-      fixed.diagnostics.forEach((diags, diagUri) => {
-        server.sendNotification('textDocument/publishDiagnostics', {
-          uri: diagUri,
-          diagnostics: diags,
+        const { result } = await compiler.runValidation(
+          docAtRun, settings, workspaceFolders, false, false, registerProcess
+        )
+
+        // Discard stale result if the document changed while the compiler was running
+        const currentDoc = docs.get(uri)
+        if (!currentDoc || currentDoc.version !== versionAtStart) {
+          console.log(`[Server] Discarding stale validation for ${uri} (v${versionAtStart} → v${currentDoc?.version ?? 'closed'})`)
+          return
+        }
+
+        const fixed = storeValidationResult(validation, settings, docAtRun, result, workspaceFolders, globalCompletionPlaceholder)
+        validation.store(uri, fixed)
+
+        fixed.diagnostics.forEach((diags, diagUri) => {
+          server.sendNotification('textDocument/publishDiagnostics', { uri: diagUri, diagnostics: diags })
         })
+        if (!fixed.diagnostics.has(uri)) {
+          server.sendNotification('textDocument/publishDiagnostics', { uri, diagnostics: [] })
+        }
+        console.log(`[Server] Published diagnostics for ${uri}: ${fixed.diagnostics.get(uri)?.length ?? 0} issues`)
       })
-
-      // Ensure current file gets cleared if no diagnostics were reported for it
-      if (!fixed.diagnostics.has(uri)) {
-        server.sendNotification('textDocument/publishDiagnostics', { uri, diagnostics: [] })
-      }
-
-      console.log(`[Server] Published diagnostics for ${uri}: ${fixed.diagnostics.get(uri)?.length ?? 0} issues`)
     } catch (err) {
-      console.error(`[Server] Validation error: ${err instanceof Error ? err.message : String(err)}`)
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg !== 'Process was killed') {
+        console.error(`[Server] Validation error for ${uri}: ${msg}`)
+      }
     }
   }
 

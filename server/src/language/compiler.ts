@@ -1,4 +1,4 @@
-import { spawn, ChildProcessWithoutNullStreams } from 'child_process'
+import { spawn, ChildProcessWithoutNullStreams, ChildProcess } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -22,7 +22,8 @@ export class CompilerService {
     settings: DasSettings,
     workspaceFolders: string[],
     isGlobalCompletion: boolean = false,
-    autoFormat: boolean = false
+    autoFormat: boolean = false,
+    onProcess?: (child: ChildProcess) => void
   ): Promise<{result: ValidationResult; autoFormatResult?: string}> {
     const fileUri = doc.uri
     const fileVersion = doc.version
@@ -81,6 +82,7 @@ export class CompilerService {
 
       const child = spawn(compiler, absoluteArgs, { cwd: compilerDir })
       console.log(`[PROCESS] New process spawned for ${fileUri}: pid=${child.pid}`)
+      if (onProcess) onProcess(child)
 
       // Collect output and errors
       const result = await this.waitForProcessCompletion(
