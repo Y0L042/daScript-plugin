@@ -1,1 +1,1 @@
-{"root":["./src/completion.ts","./src/dassettings.ts","./src/server.ts","./src/validatingqueue.ts","./src/core/lspserver.ts","./src/core/rpc.ts","./src/core/textdocuments.ts","./src/language/compiler.ts","./src/language/validation.ts"],"version":"6.0.2"}
+{"root":["./src/completion.ts","./src/dassettings.ts","./src/server.ts","./src/validatingqueue.ts","./src/core/lspserver.ts","./src/core/rpc.ts","./src/core/textdocuments.ts","./src/language/compiler.ts","./src/language/syntaxchecker.ts","./src/language/validation.ts"],"version":"6.0.2"}

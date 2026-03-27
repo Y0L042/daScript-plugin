@@ -16,6 +16,7 @@ require daslib/ast_boost
 require daslib/strings_boost
 require daslib/das_source_formatter
 require completion_boost
+require daslib/lint_everything
 
 def arg_value(args : array<string>; name : string; default_value : string) : string {
     let idx = args |> find_index(name)
@@ -396,8 +397,6 @@ class AstData : AstVisitor {
         token.mod = mod
         token |> fill_at(str.at)
         res.tokens |> emplace(token)
-
-        let stName = str._module != null ? "{str._module.name}::{str.name}" : "{str.name}"
 
         var inscope fields : table<string>
         var parent = str.parent

@@ -1,0 +1,10 @@
+{
+  "name": "tree-sitter-daslang",
+  "version": "0.1.0",
+  "description": "Tree-sitter daslang grammar for Node.js (local build wrapper)",
+  "main": "bindings/node/index.js",
+  "dependencies": {
+    "node-addon-api": "^7.1.0",
+    "node-gyp-build": "^4.8.0"
+  }
+}

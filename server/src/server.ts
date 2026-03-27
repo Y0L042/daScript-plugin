@@ -18,6 +18,7 @@ import { LSPServer } from './core/lspServer'
 import { TextDocuments } from './core/textDocuments'
 import { CompilerService } from './language/compiler'
 import { ValidationCache, storeValidationResult } from './language/validation'
+import { checkSyntax } from './language/syntaxChecker'
 import { ValidationQueue } from './validatingQueue'
 import { DasSettings, defaultSettings } from './dasSettings'
 import { TextDocument } from 'vscode-languageserver-textdocument'
@@ -127,6 +128,22 @@ function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
         const prev = validation.get(uri)
         const fixed = storeValidationResult(validation, settings, docAtRun, result, workspaceFolders, globalCompletionPlaceholder)
         validation.store(uri, fixed)
+
+        // Run tree-sitter syntax check and merge into diagnostics for this URI.
+        // Syntax check is fault-tolerant: it parses the whole file regardless of missing requires.
+        // Only add syntax errors for lines not already covered by compiler errors (to avoid duplicates).
+        const syntaxDiags = checkSyntax(docAtRun.getText())
+        if (syntaxDiags.length > 0) {
+          const compilerLines = new Set<number>()
+          for (const [, diags] of fixed.diagnostics) {
+            for (const d of diags) compilerLines.add(d.range.start.line)
+          }
+          const newSyntax = syntaxDiags.filter(d => !compilerLines.has(d.range.start.line))
+          if (newSyntax.length > 0) {
+            const existing = fixed.diagnostics.get(uri) ?? []
+            fixed.diagnostics.set(uri, [...existing, ...newSyntax])
+          }
+        }
 
         // Clear any URIs that the previous validation reported on but this one does not.
         // This ensures stale diagnostics in included files (or old temp-file URIs) are removed.

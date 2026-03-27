@@ -17,10 +17,13 @@
 		"vscode-languageserver-protocol": "^3.17.5",
 		"vscode-languageserver-textdocument": "^1.0.11",
 		"vscode-languageserver-types": "^3.17.3",
-		"vscode-uri": "^3.0.8"
+		"vscode-uri": "^3.0.8",
+		"tree-sitter": "^0.21.0",
+		"tree-sitter-daslang": "file:./grammar"
 	},
 	"scripts": {
-		"build": "tsc -b"
+		"build:grammar": "cd grammar && npm install",
+		"build": "npm run build:grammar && tsc -b"
 	},
 	"devDependencies": {
 		"@types/node": "^25.5.0",
