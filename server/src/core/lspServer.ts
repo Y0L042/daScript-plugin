@@ -148,10 +148,16 @@ export class LSPServer {
     return this.initializationOptions
   }
 
+  getWorkspaceFolders(): string[] {
+    return this.workspaceFolders
+  }
+
   private initializationOptions: any = null
+  private workspaceFolders: string[] = []
 
   private async handleInitialize(params: InitializeParams): Promise<InitializeResult> {
     this.initializationOptions = params.initializationOptions ?? null
+    this.workspaceFolders = (params.workspaceFolders ?? []).map(f => f.uri)
     return {
       capabilities: this.getServerCapabilities(),
       serverInfo: {

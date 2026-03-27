@@ -4,7 +4,6 @@ import {
   DidChangeTextDocumentParams,
   DidCloseTextDocumentParams,
   DidSaveTextDocumentParams,
-  TextDocumentItem,
 } from 'vscode-languageserver-protocol'
 
 export type DidOpenHandler = (params: DidOpenTextDocumentParams) => Promise<void>
@@ -91,33 +90,39 @@ export class TextDocuments {
    */
   async handleDidChange(params: DidChangeTextDocumentParams): Promise<void> {
     const { uri, version } = params.textDocument
-    const doc = this.documents.get(uri)
+    let doc = this.documents.get(uri)
+
     if (!doc) {
-      console.warn(`Received didChange for unknown document: ${uri}`)
+      // Client sent didChange without a preceding didOpen (e.g. files already open
+      // when the TCP server connected). Accept the first full-content change as a
+      // virtual open; drop incremental-only sequences we can't reconstruct.
+      const fullChange = params.contentChanges.find(c => !('range' in c) || !c.range)
+      if (!fullChange) {
+        console.warn(`Received didChange for unknown document (no full content): ${uri}`)
+        return
+      }
+      doc = TextDocument.create(uri, 'dascript', version, fullChange.text)
+      this.documents.set(uri, doc)
+      if (this.onDidChange) await this.onDidChange(params)
       return
     }
 
     let updatedDoc = doc
 
-    // Apply incremental edits
+    // Apply all changes in order
     for (const change of params.contentChanges) {
       if ('range' in change && change.range) {
-        // Incremental change: apply edits and recreate with new version
-        TextDocument.applyEdits(updatedDoc, [
-          {
-            range: change.range,
-            newText: change.text,
-          },
+        // Incremental change: applyEdits returns the new content string
+        const newContent = TextDocument.applyEdits(updatedDoc, [
+          { range: change.range, newText: change.text },
         ])
-        // Recreate document with new version to reflect the update
-        updatedDoc = TextDocument.create(uri, updatedDoc.languageId, version, updatedDoc.getText())
+        updatedDoc = TextDocument.create(uri, updatedDoc.languageId, version, newContent)
       } else {
         // Full document change
         updatedDoc = TextDocument.create(uri, updatedDoc.languageId, version, change.text)
       }
     }
 
-    // Store updated document
     this.documents.set(uri, updatedDoc)
 
     if (this.onDidChange) {

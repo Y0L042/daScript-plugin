@@ -50,16 +50,19 @@ function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
 
   // Settings resolved after initialize
   let settings: DasSettings = defaultSettings
+  let workspaceFolders: string[] = []
   let validationEnabled = true
 
-  // Once client sends initialize, update settings from initializationOptions
+  // Once client sends initialized, apply settings and workspace folders
   server.onNotification('initialized', async () => {
     const opts = server.getInitializationOptions()
     if (opts) {
       settings = { ...defaultSettings, ...opts }
-      // validationConcurrency === 0 means disabled
-      // validationConcurrency <= 0 means "use default", not "disable"
       console.log(`[Server] Settings applied: compiler=${settings.compiler}`)
+    }
+    workspaceFolders = server.getWorkspaceFolders()
+    if (workspaceFolders.length > 0) {
+      console.log(`[Server] Workspace folders: ${workspaceFolders.join(', ')}`)
     }
   })
 
@@ -83,8 +86,8 @@ function createAndWireServer(reader: MessageReader, writer: MessageWriter) {
     if (!doc || !validationEnabled) return
 
     try {
-      const { result } = await compiler.runValidation(doc, settings, [], false, false)
-      const fixed = storeValidationResult(validation, settings, doc, result, [], globalCompletionPlaceholder)
+      const { result } = await compiler.runValidation(doc, settings, workspaceFolders, false, false)
+      const fixed = storeValidationResult(validation, settings, doc, result, workspaceFolders, globalCompletionPlaceholder)
       validation.store(uri, fixed)
 
       // Publish diagnostics for all files the compiler reported on
@@ -194,7 +197,7 @@ async function runTcpServer(port: number) {
  * Main entry point
  */
 async function main() {
-  console.log('[Server] Starting daScript LSP Server (MVP-1)')
+  console.log('[Server] Starting daScript LSP Server (MVP-2)')
 
   if (useStdio && listenPort) {
     // Both stdio and TCP

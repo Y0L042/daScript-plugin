@@ -200,8 +200,6 @@ export function storeValidationResult(
   const fileVersion = doc.version
   const filePath = URI.parse(doc.uri).fsPath
 
-  console.log('storeValidationResult', uri, 'version', fileVersion)
-
   const fixedResults: FixedValidationResult = {
     ...res,
     uri: uri,

@@ -65,22 +65,21 @@ export class CompilerService {
       }
 
       // Spawn compiler process
-      // cwd must contain validate_file.das (lives next to out/ in server/)
+      // validate_file.das lives next to out/ in our server/
       const scriptPath = process.argv[1]
-      const cwd = path.dirname(path.dirname(scriptPath))
-      const validateScript = path.join(cwd, 'validate_file.das')
+      const serverDir = path.dirname(path.dirname(scriptPath))
+      const validateScript = path.join(serverDir, 'validate_file.das')
 
-      // Replace relative 'validate_file.das' in args with absolute path so
-      // daScript can resolve 'require completion_boost' relative to the script
+      // cwd = compiler's own directory so daScript finds daslib/ next to the executable.
+      // validate_file.das is absolute so 'require completion_boost' resolves relative to it (serverDir).
+      const compilerDir = path.isAbsolute(compiler) ? path.dirname(compiler) : serverDir
       const absoluteArgs = args.map(a => a === 'validate_file.das' ? validateScript : a)
 
       console.log(`> validating ${fileUri} version ${fileVersion}`)
       console.log(`> compiler: ${compiler}`)
-      console.log(`> cwd: ${cwd}`)
-      console.log(`> validate_file.das exists: ${fs.existsSync(validateScript)}`)
       console.log(`> args: ${absoluteArgs.join(' ')}`)
 
-      const child = spawn(compiler, absoluteArgs, { cwd })
+      const child = spawn(compiler, absoluteArgs, { cwd: compilerDir })
       console.log(`[PROCESS] New process spawned for ${fileUri}: pid=${child.pid}`)
 
       // Collect output and errors
@@ -175,13 +174,14 @@ export class CompilerService {
   ): Promise<string> {
     return new Promise((resolve, reject) => {
       let output = ''
+      let stderrOutput = ''
 
       child.stdout.on('data', (data: any) => {
         output += data
       })
 
       child.stderr.on('data', (data: any) => {
-        console.error(`[STDERR] ${data}`)
+        stderrOutput += data
       })
 
       child.on('error', (error: any) => {
@@ -197,6 +197,8 @@ export class CompilerService {
         }
 
         console.log(`[PROCESS] Validation process for ${fileUri} exited: exitCode=${exitCode}, pid=${child.pid}`)
+        if (stderrOutput.trim()) console.error(`[STDERR]\n${stderrOutput.trim()}`)
+        if (output.trim()) console.log(`[STDOUT]\n${output.trim()}`)
 
         let result = ''
         try {
