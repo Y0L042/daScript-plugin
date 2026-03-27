@@ -70,13 +70,17 @@ export class CompilerService {
       const cwd = path.dirname(path.dirname(scriptPath))
       const validateScript = path.join(cwd, 'validate_file.das')
 
+      // Replace relative 'validate_file.das' in args with absolute path so
+      // daScript can resolve 'require completion_boost' relative to the script
+      const absoluteArgs = args.map(a => a === 'validate_file.das' ? validateScript : a)
+
       console.log(`> validating ${fileUri} version ${fileVersion}`)
       console.log(`> compiler: ${compiler}`)
       console.log(`> cwd: ${cwd}`)
       console.log(`> validate_file.das exists: ${fs.existsSync(validateScript)}`)
-      console.log(`> args: ${args.join(' ')}`)
+      console.log(`> args: ${absoluteArgs.join(' ')}`)
 
-      const child = spawn(compiler, args, { cwd })
+      const child = spawn(compiler, absoluteArgs, { cwd })
       console.log(`[PROCESS] New process spawned for ${fileUri}: pid=${child.pid}`)
 
       // Collect output and errors
