@@ -97,25 +97,28 @@ export class TextDocuments {
       return
     }
 
+    let updatedDoc = doc
+
     // Apply incremental edits
     for (const change of params.contentChanges) {
       if ('range' in change && change.range) {
-        // Incremental change
-        TextDocument.applyEdits(doc, [
+        // Incremental change: apply edits and recreate with new version
+        TextDocument.applyEdits(updatedDoc, [
           {
             range: change.range,
             newText: change.text,
           },
         ])
+        // Recreate document with new version to reflect the update
+        updatedDoc = TextDocument.create(uri, updatedDoc.languageId, version, updatedDoc.getText())
       } else {
         // Full document change
-        const newDoc = TextDocument.create(uri, doc.languageId, version, change.text)
-        this.documents.set(uri, newDoc)
+        updatedDoc = TextDocument.create(uri, updatedDoc.languageId, version, change.text)
       }
     }
 
-    // Update version
-    ;(doc as any).version = version
+    // Store updated document
+    this.documents.set(uri, updatedDoc)
 
     if (this.onDidChange) {
       await this.onDidChange(params)
